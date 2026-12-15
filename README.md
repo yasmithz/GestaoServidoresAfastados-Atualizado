@@ -53,7 +53,7 @@ GestaoServidoresAfastados-Atualizado/
 
 ## Modelagem do banco de dados
 
-A versão executável usa seis tabelas: `servidor`, `afastamento`, `relatorio_semestral`, `pendencia`, `alerta_prazo` e `usuario`. As figuras a inserir abaixo devem corresponder ao script SQL e à implementação publicada.
+A versão executável usa sete tabelas: `servidor`, `afastamento`, `relatorio_semestral`, `pendencia`, `pendencia_relatorio`, `alerta_prazo` e `usuario`. As figuras a inserir abaixo devem corresponder ao script SQL e à implementação publicada.
 
 ### Modelo conceitual
 
@@ -77,20 +77,20 @@ O modelo físico está em [sql/gestao.sql](GestaoServidoresAfastados/sql/gestao.
 
 - Cada afastamento pertence a um servidor e pode ter vários relatórios e pendências.
 - Cada relatório identifica um afastamento, ano e semestre, combinação que não pode se repetir.
-- Cada pendência pertence a um afastamento e pode apontar para um relatório desse mesmo afastamento. A FK composta preserva essa consistência.
+- Cada pendência pertence a um afastamento e pode apontar para um relatório desse mesmo afastamento. O vínculo opcional está em `pendencia_relatorio`; chaves estrangeiras e gatilhos preservam essa consistência também quando os registros são alterados.
 - Cada alerta pertence a uma pendência.
 - A conta de usuário representa quem opera o sistema e é independente do cadastro de servidores afastados.
 - Exclusões de registros com dependências são recusadas, preservando os vínculos existentes.
 - Datas, semestre e situações são verificados pelas restrições do banco. CPF exige 11 dígitos; não há validação dos dígitos verificadores neste escopo.
 
-O vínculo opcional entre pendência e relatório ainda usa `pendencia.id_relatorio` junto de `id_afastamento`. Uma decomposição alternativa em tabela de associação foi estudada para a revisão de normalização, mas não foi implantada nesta versão. Não apresentar um diagrama dessa alternativa como se fosse o banco executado atualmente.
+A revisão de normalização foi implementada: `pendencia` mantém os dados próprios e seu afastamento; `pendencia_relatorio` mantém somente a associação opcional com o relatório. `id_pendencia` é a PK e também FK da associação, limitando cada pendência a no máximo um relatório. As operações de gravação usam transações; quatro gatilhos do MySQL impedem vínculos entre afastamentos diferentes, inclusive após alterações dos pais. As figuras devem mostrar essa estrutura de sete tabelas.
 
 ## Preparar o banco
 
 1. Instalar e iniciar o **MySQL Server**. O MySQL Workbench é uma interface para acessar o servidor; instalar somente o Workbench não substitui o servidor.
 2. Conectar no Workbench com as credenciais do MySQL daquele computador.
 3. Para uma instalação nova, abrir e executar o script completo [gestao.sql](GestaoServidoresAfastados/sql/gestao.sql) em uma base vazia. Ele cria `gestao_servidores_afastados` e os dados de exemplo.
-4. Para uma base anterior compatível, que já possui as cinco tabelas do domínio, executar somente [002_login.sql](GestaoServidoresAfastados/sql/002_login.sql), que acrescenta a tabela de usuários.
+4. Para uma base anterior compatível, que já possui as cinco tabelas do domínio, aplicar [002_login.sql](GestaoServidoresAfastados/sql/002_login.sql), que acrescenta a tabela de usuários. Depois executar [003_normalizacao_pendencia.sql](GestaoServidoresAfastados/sql/003_normalizacao_pendencia.sql) para migrar o vínculo de relatórios. Se a tabela de usuários já existe, executar somente a migração 003. Parar a aplicação e fazer backup antes da migração; o script confere a cópia dos vínculos antes de retirar a coluna antiga, mas comandos DDL do MySQL possuem commit implícito.
 
 O script de instalação não deve ser executado novamente sobre uma base preenchida. Cada computador usa sua própria base; os dados acrescentados em outro computador não são sincronizados. Não existe conta de acesso ao sistema com senha padrão no repositório.
 
@@ -184,10 +184,13 @@ O servidor escuta somente no endereço local. Uma implantação acessível pela 
 - Configuração de conexão local por arquivo privado, com variáveis de ambiente opcionais, corrigindo a falha de conexão ao iniciar pelo IntelliJ sem `DB_PASSWORD` no ambiente.
 - Preparação de script de migração de usuários, instruções de instalação e utilitário de criação de contas.
 - Preservação dos dados de exemplo e das regras de integridade do SQL.
+- Normalização do vínculo opcional em `pendencia_relatorio`, migração dos dados existentes e adaptação da API, DAO e ações do painel.
+- Correção do indicador de atrasos para excluir afastamentos cancelados, em concordância com a consulta SQL.
+- Validação de campos numéricos inteiros antes da conversão e retorno explícito dos campos opcionais em JSON.
 
-Na revisão de integração, **32 verificações passaram em um banco separado**: autenticação, tentativa de SQL injection no login, CSRF, painel, CRUD das cinco entidades, restrições de unicidade e semestre, FK composta, recusa de exclusões com dependências, ID malformado e logout. Depois da correção de conexão, o login e o carregamento do painel foram confirmados também no navegador usando a execução do IntelliJ.
+Na revisão de integração, **56 verificações passaram em um banco separado**: autenticação, tentativa de SQL injection no login, CSRF, painel, CRUD das cinco entidades, restrições de unicidade e semestre, integridade do vínculo separado e rollback transacional, recusa de exclusões com dependências, ID malformado e logout. A migração passou por **9 verificações adicionais**, incluindo preservação de dados, preservação dos vínculos, reexecução sem duplicação e proteção por gatilhos. A contagem de relatórios atrasados do painel também foi comparada com a consulta SQL, excluindo afastamentos cancelados. Depois da correção de conexão, o login e o carregamento do painel foram confirmados também no navegador usando a execução do IntelliJ.
 
-Essas verificações não substituem o teste de instalação em outro computador nem a demonstração final de todas as telas pela equipe.
+Também foram conferidos no navegador, em banco descartável separado, o login, a criação e edição das cinco entidades, a busca, a persistência após recarregar e o logout. Ainda é necessário instalar em outro computador da equipe e preparar a demonstração final.
 
 ## Arquivos mantidos fora do repositório
 

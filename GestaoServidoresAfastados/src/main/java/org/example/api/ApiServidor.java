@@ -14,7 +14,7 @@ import java.util.*;
 
 public class ApiServidor {
 
-    private static final Gson gson = new Gson();
+    private static final Gson gson = new GsonBuilder().serializeNulls().create();
 
     public static void main(String[] args) throws IOException { org.example.ServidorWeb.main(args); }
 
@@ -24,7 +24,7 @@ public class ApiServidor {
         String[] partes = ex.getRequestURI().getPath()
                 .replace("/api/", "").split("/");
 
-        String entidade = partes[0];
+        String entidade = partes.length==0 ? "" : partes[0];
         String metodo = ex.getRequestMethod();
 
         try {
@@ -101,13 +101,13 @@ public class ApiServidor {
                 """;
 
             case "pendencias" -> """
-                SELECT id_pendencia AS id,
+                SELECT p.id_pendencia AS id,
                        id_afastamento AS afastamentoId,
-                       id_relatorio AS relatorioId,
+                       pr.id_relatorio AS relatorioId,
                        descricao, data_abertura AS dataAbertura,
                        data_resolucao AS dataResolucao,
                        status_pendencia AS statusPendencia
-                FROM pendencia ORDER BY data_abertura
+                FROM pendencia p LEFT JOIN pendencia_relatorio pr ON pr.id_pendencia=p.id_pendencia ORDER BY data_abertura
                 """;
 
             case "alertas" -> """
@@ -157,6 +157,7 @@ public class ApiServidor {
     private static void cadastrar(String entidade, JsonObject d)
             throws SQLException {
 
+        if(entidade.equals("pendencias")) { persistirPendencia(d,null); return; }
         String sql = switch (entidade) {
             case "servidores" ->
                     "INSERT INTO servidor (nome, matricula, cpf, departamento, cargo) VALUES (?, ?, ?, ?, ?)";
@@ -167,8 +168,6 @@ public class ApiServidor {
             case "relatorios" ->
                     "INSERT INTO relatorio_semestral (id_afastamento, arquivo_relatorio, status_entrega, ano_referencia, semestre, data_limite_submissao, data_entrega) VALUES (?, ?, ?, ?, ?, ?, ?)";
 
-            case "pendencias" ->
-                    "INSERT INTO pendencia (id_afastamento, id_relatorio, descricao, data_abertura, data_resolucao, status_pendencia) VALUES (?, ?, ?, ?, ?, ?)";
 
             case "alertas" ->
                     "INSERT INTO alerta_prazo (id_pendencia, mensagem_alerta, dias_antecedencia, status_envio, data_envio) VALUES (?, ?, ?, ?, ?)";
@@ -187,6 +186,7 @@ public class ApiServidor {
     private static void atualizar(String entidade, long id, JsonObject d)
             throws SQLException {
 
+        if(entidade.equals("pendencias")) { persistirPendencia(d,id); return; }
         String sql = switch (entidade) {
             case "servidores" ->
                     "UPDATE servidor SET nome=?, matricula=?, cpf=?, departamento=?, cargo=? WHERE id_servidor=?";
@@ -197,8 +197,6 @@ public class ApiServidor {
             case "relatorios" ->
                     "UPDATE relatorio_semestral SET id_afastamento=?, arquivo_relatorio=?, status_entrega=?, ano_referencia=?, semestre=?, data_limite_submissao=?, data_entrega=? WHERE id_relatorio=?";
 
-            case "pendencias" ->
-                    "UPDATE pendencia SET id_afastamento=?, id_relatorio=?, descricao=?, data_abertura=?, data_resolucao=?, status_pendencia=? WHERE id_pendencia=?";
 
             case "alertas" ->
                     "UPDATE alerta_prazo SET id_pendencia=?, mensagem_alerta=?, dias_antecedencia=?, status_envio=?, data_envio=? WHERE id_alerta=?";
@@ -220,7 +218,7 @@ public class ApiServidor {
             case "servidores" -> 5;
             case "afastamentos" -> 7;
             case "relatorios" -> 7;
-            case "pendencias" -> 6;
+
             case "alertas" -> 5;
             default -> throw new IllegalArgumentException("Entidade inválida");
         };
@@ -261,14 +259,6 @@ public class ApiServidor {
                 ps.setDate(7, data(d, "dataEntrega"));
             }
 
-            case "pendencias" -> {
-                ps.setLong(1, numero(d, "afastamentoId"));
-                setLongNullable(ps, 2, d, "relatorioId");
-                ps.setString(3, texto(d, "descricao"));
-                ps.setDate(4, data(d, "dataAbertura"));
-                ps.setDate(5, data(d, "dataResolucao"));
-                ps.setString(6, texto(d, "statusPendencia"));
-            }
 
             case "alertas" -> {
                 ps.setLong(1, numero(d, "pendenciaId"));
@@ -282,6 +272,15 @@ public class ApiServidor {
         }
     }
 
+    private static void persistirPendencia(JsonObject d,Long id) throws SQLException {
+        validar("pendencias",d);
+        java.sql.Date abertura=data(d,"dataAbertura"),resolucao=data(d,"dataResolucao");
+        Long relatorio=texto(d,"relatorioId")==null?null:numero(d,"relatorioId");
+        var pendencia=new org.example.model.Pendencia(id==null?0:id,numero(d,"afastamentoId"),relatorio,
+            texto(d,"descricao"),abertura.toLocalDate(),resolucao==null?null:resolucao.toLocalDate(),texto(d,"statusPendencia"));
+        new org.example.dao.PendenciaDAO().salvar(pendencia,id);
+    }
+
     private static void validar(String entidade,JsonObject d) {
         String[] obrigatorios=switch(entidade) {
             case "servidores" -> new String[]{"nome","matricula","cpf","departamento","cargo"};
@@ -291,6 +290,16 @@ public class ApiServidor {
             case "alertas" -> new String[]{"mensagemAlerta","statusEnvio"};
             default -> throw new IllegalArgumentException();
         };
+        for(String campo:new String[]{"anoReferencia","semestre","diasAntecedencia","servidorId","afastamentoId","relatorioId","pendenciaId"}) {
+            if(!d.has(campo)||d.get(campo).isJsonNull()) continue;
+            String n=d.get(campo).getAsString();
+            if(!n.matches("[0-9]+")) throw new IllegalArgumentException();
+            long valor=Long.parseLong(n);
+            if(valor>4294967295L) throw new IllegalArgumentException();
+            if(campo.equals("anoReferencia")&&(valor<1000||valor>9999)) throw new IllegalArgumentException();
+            if(campo.equals("semestre")&&(valor<1||valor>2)) throw new IllegalArgumentException();
+            if(campo.equals("diasAntecedencia")&&valor>65535) throw new IllegalArgumentException();
+        }
         for(String campo:obrigatorios) if(texto(d,campo)==null || texto(d,campo).isBlank()) throw new IllegalArgumentException();
         if(entidade.equals("servidores") && !texto(d,"cpf").matches("[0-9]{11}")) throw new IllegalArgumentException();
         for(String campo:new String[]{"servidorId","afastamentoId","relatorioId","pendenciaId"}) if(d.has(campo)&&!d.get(campo).isJsonNull()&&numero(d,campo)<=0) throw new IllegalArgumentException();
@@ -352,7 +361,7 @@ public class ApiServidor {
     private static java.sql.Date data(JsonObject d, String campo) {
         String valor = texto(d, campo);
         return valor == null || valor.isBlank()
-                ? null : java.sql.Date.valueOf(valor);
+                ? null : java.sql.Date.valueOf(java.time.LocalDate.parse(valor));
     }
 
     private static Timestamp timestamp(JsonObject d, String campo) {
@@ -386,4 +395,3 @@ public class ApiServidor {
         }
     }
 }
-

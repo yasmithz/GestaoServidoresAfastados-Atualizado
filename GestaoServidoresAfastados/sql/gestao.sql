@@ -78,7 +78,6 @@ CREATE TABLE relatorio_semestral (
     PRIMARY KEY (id_relatorio),
 
     UNIQUE (id_afastamento, ano_referencia, semestre),
-    UNIQUE (id_relatorio, id_afastamento),
 
     FOREIGN KEY (id_afastamento)
         REFERENCES afastamento(id_afastamento)
@@ -105,7 +104,6 @@ CREATE TABLE relatorio_semestral (
 CREATE TABLE pendencia (
     id_pendencia INT UNSIGNED NOT NULL AUTO_INCREMENT,
     id_afastamento INT UNSIGNED NOT NULL,
-    id_relatorio INT UNSIGNED NULL,
     descricao TEXT NOT NULL,
     data_abertura DATE NOT NULL,
     data_resolucao DATE NULL,
@@ -118,10 +116,6 @@ CREATE TABLE pendencia (
         ON DELETE RESTRICT
         ON UPDATE RESTRICT,
 
-    FOREIGN KEY (id_relatorio, id_afastamento)
-        REFERENCES relatorio_semestral(id_relatorio, id_afastamento)
-        ON DELETE RESTRICT
-        ON UPDATE RESTRICT,
 
     CHECK (status_pendencia IN (
         'ABERTA',
@@ -145,6 +139,16 @@ CREATE TABLE pendencia (
 ) ENGINE=InnoDB;
 
 
+
+CREATE TABLE IF NOT EXISTS pendencia_relatorio (
+    id_pendencia INT UNSIGNED NOT NULL,
+    id_relatorio INT UNSIGNED NOT NULL,
+    PRIMARY KEY (id_pendencia),
+    CONSTRAINT fk_vinculo_pendencia FOREIGN KEY (id_pendencia)
+        REFERENCES pendencia(id_pendencia) ON DELETE CASCADE ON UPDATE RESTRICT,
+    CONSTRAINT fk_vinculo_relatorio FOREIGN KEY (id_relatorio)
+        REFERENCES relatorio_semestral(id_relatorio) ON DELETE RESTRICT ON UPDATE RESTRICT
+) ENGINE=InnoDB;
 
 CREATE TABLE alerta_prazo (
     id_alerta INT UNSIGNED NOT NULL AUTO_INCREMENT,
@@ -180,7 +184,7 @@ CREATE TABLE alerta_prazo (
 
 USE gestao_servidores_afastados;
 
-START TRANSACTION;
+
 
 
 -- Migração aditiva: preserva as cinco tabelas e os registros existentes.
@@ -197,6 +201,49 @@ CREATE TABLE IF NOT EXISTS usuario (
  CHECK (senha_hash LIKE 'pbkdf2_sha256$600000$%'),
  CHECK (ativo IN (0,1))
 ) ENGINE=InnoDB;
+
+-- A FK isolada não assegura a regra entre relatório, pendência e afastamento.
+-- Os quatro gatilhos também protegem alterações posteriores dos pais.
+DELIMITER $$
+DROP TRIGGER IF EXISTS trg_vinculo_relatorio_inserir$$
+CREATE TRIGGER trg_vinculo_relatorio_inserir BEFORE INSERT ON pendencia_relatorio
+FOR EACH ROW BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pendencia p JOIN relatorio_semestral r
+        ON p.id_afastamento=r.id_afastamento
+        WHERE p.id_pendencia=NEW.id_pendencia AND r.id_relatorio=NEW.id_relatorio) THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='Relatorio e pendencia devem pertencer ao mesmo afastamento';
+    END IF;
+END$$
+DROP TRIGGER IF EXISTS trg_vinculo_relatorio_alterar$$
+CREATE TRIGGER trg_vinculo_relatorio_alterar BEFORE UPDATE ON pendencia_relatorio
+FOR EACH ROW BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pendencia p JOIN relatorio_semestral r
+        ON p.id_afastamento=r.id_afastamento
+        WHERE p.id_pendencia=NEW.id_pendencia AND r.id_relatorio=NEW.id_relatorio) THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='Relatorio e pendencia devem pertencer ao mesmo afastamento';
+    END IF;
+END$$
+DROP TRIGGER IF EXISTS trg_pendencia_afastamento_alterar$$
+CREATE TRIGGER trg_pendencia_afastamento_alterar BEFORE UPDATE ON pendencia
+FOR EACH ROW BEGIN
+    IF NEW.id_afastamento <> OLD.id_afastamento AND EXISTS (
+        SELECT 1 FROM pendencia_relatorio pr JOIN relatorio_semestral r ON r.id_relatorio=pr.id_relatorio
+        WHERE pr.id_pendencia=OLD.id_pendencia AND r.id_afastamento<>NEW.id_afastamento) THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='Retire ou ajuste o vinculo do relatorio antes de mudar o afastamento';
+    END IF;
+END$$
+DROP TRIGGER IF EXISTS trg_relatorio_afastamento_alterar$$
+CREATE TRIGGER trg_relatorio_afastamento_alterar BEFORE UPDATE ON relatorio_semestral
+FOR EACH ROW BEGIN
+    IF NEW.id_afastamento <> OLD.id_afastamento AND EXISTS (
+        SELECT 1 FROM pendencia_relatorio pr JOIN pendencia p ON p.id_pendencia=pr.id_pendencia
+        WHERE pr.id_relatorio=OLD.id_relatorio AND p.id_afastamento<>NEW.id_afastamento) THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='Relatorio possui pendencias de outro afastamento';
+    END IF;
+END$$
+DELIMITER ;
+
+START TRANSACTION;
 
 INSERT INTO servidor
 (nome, matricula, cpf, departamento, cargo)
@@ -281,22 +328,22 @@ SET @r5 = (SELECT id_relatorio FROM relatorio_semestral WHERE id_afastamento = @
 
 
 INSERT INTO pendencia
-(id_afastamento, id_relatorio, descricao,
+(id_afastamento, descricao,
  data_abertura, data_resolucao, status_pendencia)
 VALUES
-(@a1, @r1, 'Relatório semestral não entregue',
+(@a1, 'Relatório semestral não entregue',
  '2026-08-01', NULL, 'ABERTA'),
 
-(@a2, @r2, 'Conferência dos documentos entregues',
+(@a2, 'Conferência dos documentos entregues',
  '2026-01-20', '2026-01-26', 'RESOLVIDA'),
 
-(@a3, @r3, 'Aguardando documentação complementar',
+(@a3, 'Aguardando documentação complementar',
  '2026-11-01', NULL, 'EM_ANALISE'),
 
-(@a4, @r4, 'Conferência de registro do relatório',
+(@a4, 'Conferência de registro do relatório',
  '2026-07-22', NULL, 'CANCELADA'),
 
-(@a5, @r5, 'Relatório semestral em atraso',
+(@a5, 'Relatório semestral em atraso',
  '2026-11-01', NULL, 'ABERTA');
 
 
@@ -305,6 +352,9 @@ SET @p2 = (SELECT id_pendencia FROM pendencia WHERE id_afastamento = @a2);
 SET @p3 = (SELECT id_pendencia FROM pendencia WHERE id_afastamento = @a3);
 SET @p4 = (SELECT id_pendencia FROM pendencia WHERE id_afastamento = @a4);
 SET @p5 = (SELECT id_pendencia FROM pendencia WHERE id_afastamento = @a5);
+
+INSERT INTO pendencia_relatorio(id_pendencia,id_relatorio) VALUES
+(@p1,@r1),(@p2,@r2),(@p3,@r3),(@p4,@r4),(@p5,@r5);
 
 
 
@@ -341,6 +391,8 @@ SELECT * FROM relatorio_semestral;
 
 -- Consultar as cinco pendências
 SELECT * FROM pendencia;
+
+SELECT * FROM pendencia_relatorio;
 
 -- Consultar os cinco alertas
 SELECT * FROM alerta_prazo;

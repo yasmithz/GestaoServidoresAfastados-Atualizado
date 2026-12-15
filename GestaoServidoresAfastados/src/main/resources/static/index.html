@@ -553,7 +553,7 @@ const hoje = () => {
     const d = new Date();
     return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');
 };
-const diasAtraso = r => r[6] === 'PENDENTE' && r[3] < hoje()
+const diasAtraso = r => r[6] === 'PENDENTE' && banco.afastamentos.some(a => a[0] === r[1] && a[7] !== 'CANCELADO') && r[3] < hoje()
     ? Math.round((Date.parse(hoje()) - Date.parse(r[3])) / 86400000) : 0;
 
 function botao(texto, acao) {

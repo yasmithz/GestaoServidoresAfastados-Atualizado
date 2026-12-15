@@ -28,7 +28,7 @@ final class AcoesPainel {
                 String acao = req.getRequestURI().getPath();
                 String sql = switch (acao) {
                     case "/acao/entrega" -> "UPDATE relatorio_semestral SET data_entrega=?, arquivo_relatorio=?, status_entrega='ENTREGUE' WHERE id_relatorio=? AND status_entrega='PENDENTE'";
-                    case "/acao/abrir" -> "INSERT INTO pendencia (data_abertura,descricao,id_relatorio,id_afastamento) SELECT ?,?,id_relatorio,id_afastamento FROM relatorio_semestral WHERE id_relatorio=?";
+                    case "/acao/abrir" -> "";
                     case "/acao/resolver" -> "UPDATE pendencia SET data_resolucao=?,status_pendencia='RESOLVIDA' WHERE id_pendencia=? AND status_pendencia IN ('ABERTA','EM_ANALISE') AND data_abertura<=?";
                     default -> throw new IllegalArgumentException();
                 };
@@ -37,6 +37,11 @@ final class AcoesPainel {
                 String texto = campos.getOrDefault("texto","").trim();
                 boolean resolver = acao.endsWith("/resolver");
                 if (!resolver && (texto.isEmpty() || (acao.endsWith("/entrega") && texto.length()>500))) throw new IllegalArgumentException();
+                if(acao.equals("/acao/abrir")) {
+                    new org.example.dao.PendenciaDAO().abrirPorRelatorio(id,texto,dia);
+                    resposta(req,200,"Salvo.");
+                    return;
+                }
                 try (var c = ConexaoMySQL.conectar(); var ps = c.prepareStatement(sql)) {
                     ps.setObject(1,dia);
                     if (resolver) {
