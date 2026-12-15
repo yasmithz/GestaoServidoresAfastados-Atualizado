@@ -1,0 +1,13 @@
+target/
+.idea/
+*.iml
+.env
+*.log
+exportToHTML/
+lib/
+Acesso-local.txt
+lib/
+Acesso-local.txt
+
+# Documentacao mantida somente no computador
+docs/
