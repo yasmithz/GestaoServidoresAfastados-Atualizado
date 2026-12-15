@@ -6,8 +6,7 @@ target/
 exportToHTML/
 lib/
 Acesso-local.txt
-lib/
-Acesso-local.txt
 
 # Documentacao mantida somente no computador
 docs/
+config/database.local.properties

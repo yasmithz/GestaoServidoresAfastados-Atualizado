@@ -1,0 +1,11 @@
+# Arquivos locais e credenciais
+.idea/
+**/.idea/
+**/docs/
+**/target/
+**/lib/
+**/config/database.local.properties
+**/Acesso-local.txt
+**/.env
+**/*.log
+**/exportToHTML/
