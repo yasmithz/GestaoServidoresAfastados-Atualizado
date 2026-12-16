@@ -53,23 +53,15 @@ GestaoServidoresAfastados-Atualizado/
 
 ## Modelagem do banco de dados
 
-A versão executável usa sete tabelas: `servidor`, `afastamento`, `relatorio_semestral`, `pendencia`, `pendencia_relatorio`, `alerta_prazo` e `usuario`. As figuras a inserir abaixo devem corresponder ao script SQL e à implementação publicada.
+A versão executável usa sete tabelas: `servidor`, `afastamento`, `relatorio_semestral`, `pendencia`, `pendencia_relatorio`, `alerta_prazo` e `usuario`. As figuras abaixo apresentam as modelagens elaboradas no brModelo. Os tipos e as restrições implementados podem ser consultados no script SQL.
 
 ### Modelo conceitual
 
-> **Espaço reservado para a imagem do modelo conceitual exportada do brModelo.**
-
-<!-- Após adicionar imagens/modelo-conceitual.png, substitua o aviso acima pela linha abaixo:
-![Modelo conceitual](imagens/modelo-conceitual.png)
--->
+![Modelo conceitual](imagens/modelo-conceitual.jpg)
 
 ### Modelo lógico
 
-> **Espaço reservado para a imagem do modelo lógico exportada do brModelo.**
-
-<!-- Após adicionar imagens/modelo-logico.png, substitua o aviso acima pela linha abaixo:
-![Modelo lógico](imagens/modelo-logico.png)
--->
+![Modelo lógico](imagens/modelo-logico.jpg)
 
 ### Modelo físico e regras de integridade
 
